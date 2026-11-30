@@ -52,5 +52,5 @@ Open `index.html` in Chrome or Edge, then click **Start webcam** or **Upload ima
 Lighting changes, glare, shadows, and transparent objects can affect detection. The HSV sliders let users tune the ranges.
 
 ## Screenshots
-Add the screenshots for Red, Green, Blue and Yellow in the `screenshots/` folder.
-##website: https://YOUR-USERNAME.github.io/colour-detection-system/
+The screenshots for Red, Green, Blue and Yellow has been attached.
+## website: https://YOUR-USERNAME.github.io/colour-detection-system/
