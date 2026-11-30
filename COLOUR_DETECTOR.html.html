@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Real-Time Colour Detection System</title>
+<style>
+  *{box-sizing:border-box}
+  :root{--bg:#f1f5f9;--card:#ffffff;--border:#cbd5e1;--text:#0f172a;--muted:#475569;--muted2:#64748b;--btn:#e2e8f0;--btnh:#cbd5e1;--warn:#b45309;
+        box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0f172a;--card:#1e293b;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;--muted2:#64748b;--btn:#334155;--btnh:#475569;--warn:#fbbf24}}
+  :root[data-theme="dark"]{--bg:#0f172a;--card:#1e293b;--border:#334155;--text:#e2e8f0;--muted:#94a3b8;--muted2:#64748b;--btn:#334155;--btnh:#475569;--warn:#fbbf24}
+  html{scroll-padding-top:env(safe-area-inset-top,0px)}
+  .primary{color:#fff}
+  body{margin:0;font-family:system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--text)}
+  header{padding:14px 20px;background:var(--card);border-bottom:1px solid var(--border)}
+  header h1{margin:0;font-size:20px}
+  header p{margin:4px 0 0;font-size:13px;color:var(--muted)}
+  main{display:flex;flex-wrap:wrap;gap:16px;padding:16px;max-width:1200px;margin:auto}
+  .left{flex:1 1 520px}
+  .right{flex:1 1 320px;display:flex;flex-direction:column;gap:14px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px}
+  .card h3{margin:0 0 10px;font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  canvas{width:100%;border-radius:10px;background:#000;cursor:crosshair;display:block}
+  button,label.btn{background:var(--btn);color:var(--text);border:2px solid transparent;border-radius:8px;padding:9px 14px;font-size:14px;cursor:pointer}
+  button:hover,label.btn:hover{background:var(--btnh)}
+  .row{display:flex;flex-wrap:wrap;gap:8px}
+  .cbtn.active{border-color:#fff}
+  .primary{background:#2563eb}.primary:hover{background:#1d4ed8}
+  .slider{display:grid;grid-template-columns:70px 1fr 40px;align-items:center;gap:8px;font-size:13px;margin:6px 0}
+  .slider input{width:100%}
+  .stat{display:flex;justify-content:space-between;font-size:15px;margin:6px 0}
+  .stat b{font-size:22px}
+  #msg{color:var(--warn);font-size:13px;min-height:18px;margin-top:8px}
+  .gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .slot{background:var(--bg);border:1px dashed var(--btnh);border-radius:8px;min-height:70px;font-size:12px;text-align:center;padding:4px;color:var(--muted2)}
+  .slot img{width:100%;border-radius:6px;display:block}
+  .slot.done{border:1px solid #22c55e;color:#22c55e}
+  input[type=file]{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>NH-PS-26 · Real-Time Colour Detection System</h1>
+  <p>Detects the selected colour in a webcam feed or image: HSV masking, outlines, labels, coverage % and click-to-name.</p>
+</header>
+
+<main>
+  <div class="left">
+    <div class="card">
+      <div class="row" style="margin-bottom:10px">
+        <button class="primary" id="camBtn">▶ Start webcam</button>
+        <label class="btn" for="file">🖼 Upload image</label>
+        <input type="file" id="file" accept="image/*">
+      </div>
+      <canvas id="cv" width="480" height="360"></canvas>
+      <div id="msg">Start the webcam or upload an image to begin. Click on the picture to name the colour at that point.</div>
+    </div>
+  </div>
+
+  <div class="right">
+    <div class="card">
+      <h3>1 · Choose a colour</h3>
+      <div class="row" id="presets"></div>
+    </div>
+
+    <div class="card">
+      <h3>2 · Or tune HSV sliders</h3>
+      <div id="sliders"></div>
+    </div>
+
+    <div class="card">
+      <h3>Noise filtering</h3>
+      <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-bottom:8px">
+        <input type="checkbox" id="skin" checked> Ignore skin tones (fingers, hands)
+      </label>
+      <div class="slider" style="grid-template-columns:90px 1fr 40px">
+        <span>Strictness</span><input type="range" id="strict" min="0" max="100" value="30"><span id="strictVal">30</span>
+      </div>
+      <div style="font-size:12px;color:var(--muted)">Raise strictness to ignore shadows and dull or dark areas.</div>
+    </div>
+
+    <div class="card">
+      <h3>Results</h3>
+      <div class="stat"><span>Selected colour</span><b id="selName">Blue</b></div>
+      <div class="stat"><span>Frame covered</span><b id="pct">0.0%</b></div>
+      <div class="stat"><span>Regions found</span><b id="regions">0</b></div>
+      <div class="stat"><span>Colour at click</span><b id="clickName">–</b></div>
+    </div>
+
+    <div class="card">
+      <h3>Screenshots (save one per colour)</h3>
+      <button id="capBtn" class="primary" style="width:100%;margin-bottom:10px">📸 Capture &amp; download screenshot</button>
+      <div class="gallery" id="gallery"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+// HSV ranges in OpenCV scale: [Hmin,Hmax,Smin,Smax,Vmin,Vmax], H is 0-179. Red wraps, so it has two ranges.
+const PRESETS = {
+  Red:    [[0,6,160,255,90,255],[173,179,160,255,90,255]],
+  Green:  [[38,85,100,255,60,255]],
+  Blue:   [[100,130,130,255,60,255]],
+  Yellow: [[18,38,80,255,100,255]]
+};
+const COLORS = {Red:'#ff3b3b', Green:'#22c55e', Blue:'#3b82f6', Yellow:'#facc15', Custom:'#d946ef'};
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d', {willReadFrequently:true});
+
+let source = null, stream = null, label = 'Blue', ranges = PRESETS.Blue, click = null;
+let H, S, V, M, L, STK;
+
+// ---------- UI: preset buttons ----------
+const presetsDiv = $('presets');
+Object.keys(PRESETS).forEach(name => {
+  const b = document.createElement('button');
+  b.textContent = name; b.className = 'cbtn'; b.id = 'btn-' + name;
+  b.style.background = COLORS[name]; b.style.color = (name === 'Yellow') ? '#000' : '#fff';
+  b.onclick = () => selectPreset(name);
+  presetsDiv.appendChild(b);
+});
+
+// ---------- UI: sliders ----------
+const SL = [['H min',179],['H max',179],['S min',255],['S max',255],['V min',255],['V max',255]];
+const slidersDiv = $('sliders'), slEls = [], slVals = [];
+SL.forEach(([name, max], i) => {
+  const row = document.createElement('div'); row.className = 'slider';
+  row.innerHTML = `<span>${name}</span><input type="range" min="0" max="${max}" value="0"><span>0</span>`;
+  const inp = row.querySelector('input'), val = row.children[2];
+  inp.oninput = () => { val.textContent = inp.value; useCustom(); };
+  slidersDiv.appendChild(row); slEls.push(inp); slVals.push(val);
+});
+function setSliders(r) {
+  r.forEach((v, i) => { slEls[i].value = v; slVals[i].textContent = v; });
+}
+function useCustom() {
+  label = 'Custom';
+  ranges = [slEls.map(e => +e.value)];
+  refreshActive();
+}
+function selectPreset(name) {
+  label = name; ranges = PRESETS[name];
+  setSliders(ranges[0]);
+  refreshActive();
+}
+function refreshActive() {
+  document.querySelectorAll('.cbtn').forEach(b => b.classList.toggle('active', b.id === 'btn-' + label));
+  $('selName').textContent = label;
+  $('selName').style.color = COLORS[label];
+}
+
+// ---------- Gallery slots ----------
+const gallery = $('gallery');
+['Red','Green','Blue','Yellow'].forEach(n => {
+  const d = document.createElement('div'); d.className = 'slot'; d.id = 'slot-' + n; d.textContent = n + ' – not captured';
+  gallery.appendChild(d);
+});
+
+// ---------- Sources ----------
+function setSize(w, h) {
+  cv.width = 480; cv.height = Math.max(1, Math.round(480 * h / w));
+  const n = cv.width * cv.height;
+  H = new Uint8Array(n); S = new Uint8Array(n); V = new Uint8Array(n);
+  M = new Uint8Array(n); L = new Int32Array(n); STK = new Int32Array(n);
+  click = null; $('clickName').textContent = '–';
+}
+function stopCam() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  $('camBtn').textContent = '▶ Start webcam';
+}
+$('camBtn').onclick = async () => {
+  if (stream) { stopCam(); source = null; return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {width: 640, height: 480}});
+    const v = document.createElement('video');
+    v.srcObject = stream; v.muted = true; v.playsInline = true;
+    await v.play();
+    setSize(v.videoWidth, v.videoHeight);
+    source = v;
+    $('camBtn').textContent = '■ Stop webcam';
+    $('msg').textContent = 'Webcam running. Pick a colour on the right.';
+  } catch (e) {
+    $('msg').textContent = 'Camera blocked or not found. Allow camera access in the browser, or upload an image instead.';
+  }
+};
+$('file').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  stopCam();
+  const img = new Image();
+  img.onload = () => { setSize(img.naturalWidth, img.naturalHeight); source = img; $('msg').textContent = 'Image loaded. Pick a colour on the right.'; };
+  img.src = URL.createObjectURL(f);
+};
+
+// ---------- Click to name colour (bonus) ----------
+function nameHSV(h, s, v) {
+  if (v < 50) return 'Black';
+  if (s < 40) return v > 200 ? 'White' : 'Gray';
+  if (h < 10 || h >= 170) return 'Red';
+  if (h < 20) return 'Orange';
+  if (h < 35) return 'Yellow';
+  if (h < 85) return 'Green';
+  if (h < 100) return 'Cyan';
+  if (h < 130) return 'Blue';
+  return 'Purple';
+}
+cv.addEventListener('click', e => {
+  if (!source) return;
+  const r = cv.getBoundingClientRect();
+  click = [Math.floor((e.clientX - r.left) * cv.width / r.width),
+           Math.floor((e.clientY - r.top) * cv.height / r.height)];
+});
+
+// ---------- Core pipeline ----------
+let strict = 0, skinOn = true;
+function match(h, s, v) {
+  // Reject shadows / dull pixels when strictness is raised
+  if (s < strict * 0.8 || v < strict * 0.6) return false;
+  // Reject typical skin tones (hands, fingers) for the preset colours
+  if (skinOn && label !== 'Custom' && h <= 16 && s >= 40 && s <= 175 && v >= 60) return false;
+  for (const r of ranges) {
+    const hok = r[0] <= r[1] ? (h >= r[0] && h <= r[1]) : (h >= r[0] || h <= r[1]);
+    if (hok && s >= r[2] && s <= r[3] && v >= r[4] && v <= r[5]) return true;
+  }
+  return false;
+}
+function hexToRGB(hex) { return [1,3,5].map(i => parseInt(hex.substr(i, 2), 16)); }
+
+function frame() {
+  requestAnimationFrame(frame);
+  if (!source) return;
+  if (source.tagName === 'VIDEO' && source.readyState < 2) return;
+
+  const w = cv.width, hgt = cv.height, n = w * hgt;
+  ctx.drawImage(source, 0, 0, w, hgt);
+  const img = ctx.getImageData(0, 0, w, hgt), d = img.data;
+
+  // 1) BGR/RGB -> HSV (OpenCV scale) and 2) colour-range mask (inRange)
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const r = d[j], g = d[j+1], b = d[j+2];
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), df = mx - mn;
+    let h = 0;
+    if (df) {
+      if (mx === r) h = 60 * (((g - b) / df) % 6);
+      else if (mx === g) h = 60 * ((b - r) / df + 2);
+      else h = 60 * ((r - g) / df + 4);
+      if (h < 0) h += 360;
+    }
+    const hh = Math.min(179, Math.round(h / 2)), ss = mx ? Math.round(df / mx * 255) : 0;
+    H[i] = hh; S[i] = ss; V[i] = mx;
+    M[i] = match(hh, ss, mx) ? 1 : 0;
+  }
+
+  // 3) Find connected regions (like findContours) and drop tiny noisy ones
+  const minA = Math.max(100, n * 0.003);
+  L.fill(0);
+  const comps = [null];
+  let id = 0;
+  for (let i = 0; i < n; i++) {
+    if (!M[i] || L[i]) continue;
+    id++; let sp = 0; STK[sp++] = i; L[i] = id;
+    let area = 0, x0 = w, y0 = hgt, x1 = 0, y1 = 0;
+    while (sp) {
+      const p = STK[--sp]; area++;
+      const px = p % w, py = (p - px) / w;
+      if (px < x0) x0 = px; if (px > x1) x1 = px;
+      if (py < y0) y0 = py; if (py > y1) y1 = py;
+      if (px > 0     && M[p-1] && !L[p-1]) { L[p-1] = id; STK[sp++] = p-1; }
+      if (px < w-1   && M[p+1] && !L[p+1]) { L[p+1] = id; STK[sp++] = p+1; }
+      if (py > 0     && M[p-w] && !L[p-w]) { L[p-w] = id; STK[sp++] = p-w; }
+      if (py < hgt-1 && M[p+w] && !L[p+w]) { L[p+w] = id; STK[sp++] = p+w; }
+    }
+    comps.push({area, x0, y0, x1, y1, keep: area >= minA});
+  }
+
+  // 4) Outline each kept region
+  const col = hexToRGB(COLORS[label]);
+  let kept = 0, regions = 0;
+  for (let k = 1; k < comps.length; k++) if (comps[k].keep) { kept += comps[k].area; regions++; }
+  for (let i = 0; i < n; i++) {
+    const l = L[i]; if (!l || !comps[l].keep) continue;
+    const px = i % w;
+    const edge = px === 0 || px === w-1 || i < w || i >= n-w ||
+                 L[i-1] !== l || L[i+1] !== l || L[i-w] !== l || L[i+w] !== l;
+    if (edge) {
+      for (const q of [i, i+1, i+w]) {
+        if (q < n) { d[q*4] = col[0]; d[q*4+1] = col[1]; d[q*4+2] = col[2]; }
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // 5) Label each region
+  ctx.font = 'bold 14px system-ui, Arial';
+  for (let k = 1; k < comps.length; k++) {
+    const c = comps[k]; if (!c.keep) continue;
+    const tw = ctx.measureText(label).width + 8, ty = Math.max(0, c.y0 - 20);
+    ctx.fillStyle = COLORS[label]; ctx.fillRect(c.x0, ty, tw, 18);
+    ctx.fillStyle = (label === 'Yellow') ? '#000' : '#fff';
+    ctx.fillText(label, c.x0 + 4, ty + 13);
+  }
+
+  // 6) Percentage of frame covered
+  $('pct').textContent = (100 * kept / n).toFixed(1) + '%';
+  $('regions').textContent = regions;
+
+  // Bonus: colour at clicked point
+  if (click && click[0] >= 0 && click[1] >= 0 && click[0] < w && click[1] < hgt) {
+    const ci = click[1] * w + click[0];
+    const nm = nameHSV(H[ci], S[ci], V[ci]);
+    $('clickName').innerHTML = nm + ' <small style="font-size:12px;font-weight:400">H' + H[ci] + ' S' + S[ci] + ' V' + V[ci] + '</small>';
+    ctx.beginPath(); ctx.arc(click[0], click[1], 7, 0, 7);
+    ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.stroke();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.font = 'bold 15px system-ui, Arial';
+    ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.strokeText(nm, click[0] + 12, click[1] - 10);
+    ctx.fillStyle = '#fff'; ctx.fillText(nm, click[0] + 12, click[1] - 10);
+  }
+}
+
+// ---------- Screenshot ----------
+$('capBtn').onclick = () => {
+  if (!source) { $('msg').textContent = 'Start the webcam or upload an image first.'; return; }
+  const url = cv.toDataURL('image/png');
+  const a = document.createElement('a'); a.href = url; a.download = label + '_screenshot.png'; a.click();
+  const slot = $('slot-' + label);
+  if (slot) {
+    slot.className = 'slot done';
+    slot.innerHTML = `<img src="${url}" alt="${label}">✓ ${label}`;
+  }
+  $('msg').textContent = label + ' screenshot saved to your Downloads folder.';
+};
+
+$('skin').onchange = () => { skinOn = $('skin').checked; };
+$('strict').oninput = () => { strict = +$('strict').value; $('strictVal').textContent = strict; };
+strict = +$('strict').value;
+selectPreset('Blue');
+frame();
+</script>
+</body>
+</html>
